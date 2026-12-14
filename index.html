@@ -15,7 +15,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,
 h1{font-size:22px;margin:4px 0 14px}
 form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 form .full{grid-column:1/-1}
-input,button{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
+input,button,textarea{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
 button.main{background:var(--accent);color:var(--bg);border:0;font-weight:700}
 .day{font-weight:700;margin:20px 0 6px;color:var(--sub)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
@@ -29,6 +29,7 @@ a{color:var(--accent)}
 .del{width:auto;padding:0 8px;border:0;background:none;color:var(--sub)}
 .empty{color:var(--sub);text-align:center;padding:24px 0}
 .dai{display:flex;gap:12px;align-items:center;margin:0 0 14px}.dai img{width:76px;height:76px;border-radius:50%;object-fit:cover;border:3px solid var(--accent);flex:none}.bubble{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:15px}
+.imp{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.imp summary{font-weight:700;color:var(--accent)}.imp>*{margin-top:8px}#impmsg{color:var(--accent);font-size:14px}
 </style>
 </head>
 <body>
@@ -38,16 +39,21 @@ a{color:var(--accent)}
   <input class="full" id="title" placeholder="予定（例：現場調査）" required>
   <input type="date" id="date" required>
   <input type="time" id="time" required>
-  <input class="full" id="place" placeholder="場所（市区町村名がおすすめ。例：名古屋市）" required>
+  <input class="full" id="place" placeholder="場所（市区町村名がおすすめ。空でもOK）">
   <input type="number" id="travel" min="0" placeholder="移動時間（分）">
   <button class="main" type="submit">追加</button>
 </form>
+<details class="imp"><summary>カレンダーから取り込む</summary>
+<textarea id="imp" rows="6" placeholder="チャットでもらったテキストをここに貼り付け"></textarea>
+<input id="home" placeholder="いつもの場所（市区町村名。例：名古屋市）">
+<button class="main" id="impbtn" type="button">取り込む</button><div id="impmsg"></div></details>
 <div id="list"></div>
 
 <script>
 const KEY = 'yotei-navi';
 let items = [];
 try { items = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) {}
+const home = () => { try { return localStorage.getItem('yotei-home') || ''; } catch (e) { return ''; } };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {} };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -69,9 +75,11 @@ function hhmm(n) { n = (n + 1440) % 1440; return String(Math.floor(n / 60)).padS
 
 async function analyze(it, prev) {
   const concerns = [];
+  const pl = it.place || home();
   let wx = '';
   try {
-    const h = await forecast(it.place);
+    if (!pl) throw new Error('場所が未設定。「いつもの場所」を入れると天気が出るで');
+    const h = await forecast(pl);
     const i = h.time.indexOf(`${it.date}T${it.time.slice(0, 2)}:00`);
     if (i < 0) {
       wx = '予報は今日から16日先まで';
@@ -108,10 +116,10 @@ async function render() {
   let html = '', last = '';
   items.forEach((it, n) => {
     if (it.date !== last) { html += `<div class="day">${esc(it.date)}</div>`; last = it.date; }
-    const q = encodeURIComponent(it.place);
+    const q = encodeURIComponent(it.place || home());
     html += `<div class="card"><div class="top"><div><span class="time">${esc(it.time)}</span>　<b>${esc(it.title)}</b></div><button class="del" data-n="${n}" aria-label="削除">✕</button></div>
-      <div class="place">${esc(it.place)}</div><div class="wx" id="wx${n}">確認中…</div><div id="cn${n}"></div>
-      <div class="links"><a href="https://maps.apple.com/?daddr=${q}&dirflg=r">経路（Appleマップ）</a><a href="https://www.google.com/maps/dir/?api=1&destination=${q}&travelmode=transit">経路（Google）</a></div></div>`;
+      <div class="place">${esc(it.place || home())}</div><div class="wx" id="wx${n}">確認中…</div><div id="cn${n}"></div>
+      ${q ? `<div class="links"><a href="https://maps.apple.com/?daddr=${q}&dirflg=r">経路（Appleマップ）</a><a href="https://www.google.com/maps/dir/?api=1&destination=${q}&travelmode=transit">経路（Google）</a></div>` : ''}</div>`;
   });
   list.innerHTML = html;
   const today = new Date().toLocaleDateString('sv-SE');
@@ -141,6 +149,22 @@ $('list').addEventListener('click', e => {
   if (!b) return;
   items.splice(Number(b.dataset.n), 1);
   save();
+  render();
+});
+$('home').value = home();
+$('home').addEventListener('change', () => { try { localStorage.setItem('yotei-home', $('home').value.trim()); } catch (e) {} render(); });
+$('impbtn').addEventListener('click', () => {
+  let add = 0;
+  $('imp').value.split('\n').forEach(l => {
+    const [date, time, title, place] = l.split('|').map(x => x.trim());
+    if (!/^\d{4}-\d\d-\d\d$/.test(date || '') || !/^\d\d:\d\d$/.test(time || '') || !title) return;
+    if (items.some(x => x.date === date && x.time === time && x.title === title)) return;
+    items.push({ title, date, time, place: place || '', travel: '' });
+    add++;
+  });
+  save();
+  $('imp').value = '';
+  $('impmsg').textContent = add + '件 取り込んだで';
   render();
 });
 $('date').value = new Date().toLocaleDateString('sv-SE');
