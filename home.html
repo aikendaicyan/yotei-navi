@@ -59,6 +59,28 @@ body{max-width:480px;margin:0 auto;min-height:100vh;padding:calc(env(safe-area-i
 .done span{text-decoration:line-through;color:var(--sub)}
 .empty{color:var(--sub);padding:14px 4px}
 .sheet p{line-height:1.7}
+
+.sum h3{text-align:left;margin-bottom:8px}
+.sr{display:flex;gap:10px;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(79,209,255,.15);font-size:15px}
+.sr:last-child{border:0}.sr b{white-space:nowrap}.sr span{text-align:right;color:var(--sub)}
+#log{max-height:42vh;overflow:auto;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
+.msg{padding:10px 13px;border-radius:14px;max-width:85%;line-height:1.6;font-size:16px;white-space:pre-wrap}
+.msg.u{align-self:flex-end;background:var(--accent)}
+.msg.m{align-self:flex-start;background:#16396b}
+.sub{color:var(--sub);font-size:13px;display:block;margin-top:6px}
+.cfg label{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
+.cfg input{width:100%;padding:11px;border-radius:8px;border:1px solid var(--line);background:#0a1830;color:var(--text);font-size:16px}
+.ok{color:#2fd08a;margin-left:10px}
+
+.up{color:#2fd08a}.dn{color:#ff6b6b}
+.nt{display:flex;gap:6px;margin-bottom:10px;overflow-x:auto}
+.nt button{flex:none;padding:8px 14px;border-radius:20px;border:1px solid var(--line);background:none;color:var(--text);font-size:14px}
+.nt .on{background:var(--accent);border-color:var(--accent)}
+.news a{color:var(--text);text-decoration:none;display:block;line-height:1.5}
+.news small{color:var(--sub)}
+.imp{margin-top:18px;border-top:1px solid rgba(79,209,255,.2);padding-top:12px}
+.imp input[type=file]{font-size:14px;color:var(--sub)}
+.cardx{padding:12px 0;border-bottom:1px solid rgba(79,209,255,.15)}
 </style>
 </head>
 <body>
@@ -86,6 +108,7 @@ body{max-width:480px;margin:0 auto;min-height:100vh;padding:calc(env(safe-area-i
 </div>
 
 <div class="bubble" id="bub"><h3>だいちゃん 🔊 タップで読み上げ</h3><p id="say">読み込み中…</p></div>
+<div class="bubble sum" id="sum"></div>
 
 <nav class="tabs">
   <button data-k="talk"><b>💬</b>トーク</button>
@@ -135,7 +158,7 @@ if(navigator.geolocation){
 
 // だいちゃんのひとこと（今ある情報から作る）
 function say(){
-  const h=new Date().getHours(),today=new Date().toISOString().slice(0,10);
+  const h=new Date().getHours(),today=ymd(new Date());
   const g=h<5?'夜更かしだね':h<11?'おはよう':h<17?'お疲れさま':'今日もお疲れさま';
   const plans=store.get('plan').filter(x=>x.d&&x.d.slice(0,10)===today&&!x.done);
   const tasks=store.get('task').filter(x=>!x.done);
@@ -147,28 +170,28 @@ function say(){
     else s+='天気は'+wx[0].i+' '+wx[0].hi+'°/'+wx[0].lo+'°。';
   }
   if(tasks.length)s+='タスクが'+tasks.length+'件残ってるよ。';
-  $('#say').textContent=s;
+  $('#say').textContent=s;summary();
 }
 const _get=k=>store.get(k);
 
 // 音声で読み上げ（iPhoneの標準の日本語音声・無料）
-function speak(){
+function speak(txt){
   if(!('speechSynthesis' in window))return;
   speechSynthesis.cancel();
-  const t=$('#say').textContent.replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu,'').replace(/°/g,'度').replace(/\//g,'、').replace(/(\d+)%/g,'$1パーセント');
+  const t=(typeof txt==='string'?txt:$('#say').textContent).replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu,'').replace(/°/g,'度').replace(/\//g,'、').replace(/(\d+)%/g,'$1パーセント');
   const u=new SpeechSynthesisUtterance(t);
   u.lang='ja-JP';u.rate=1.05;
   const v=speechSynthesis.getVoices().find(x=>x.lang==='ja-JP'||x.lang==='ja_JP');
   if(v)u.voice=v;
   speechSynthesis.speak(u);
 }
-$('#bub').addEventListener('click',speak);
-$('#face').addEventListener('click',speak);
+$('#bub').addEventListener('click',()=>speak());
+$('#face').addEventListener('click',()=>speak());
 if('speechSynthesis' in window)speechSynthesis.getVoices();
 
 // 画面（シート）
 function open_(html){$('#sb').innerHTML=html;$('#sheet').classList.add('open')}
-function close_(){$('#sheet').classList.remove('open');say()}
+function close_(){$('#sheet').classList.remove('open');if('speechSynthesis' in window)speechSynthesis.cancel();say()}
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')close_()});
 
 function listView(k){
@@ -201,16 +224,268 @@ function weatherView(){
 function linkView(title,msg,url,label){
   open_('<h2>'+title+'<button onclick="close_()">✕</button></h2><p>'+msg+'</p><a class="link" href="'+url+'" target="_blank" rel="noopener">'+label+'</a>');
 }
-function menuView(){
-  open_('<h2>メニュー<button onclick="close_()">✕</button></h2><p>ここに既存の予定ナビへのリンクや設定を足していけます。</p><a class="link" href="./">これまでの予定ナビを開く</a>');
+
+// ---- 日付ヘルパー・まとめ ----
+function ymd(d){const p=x=>String(x).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
+function dayPlans(off){const d=new Date();d.setDate(d.getDate()+off);const k=ymd(d);return _get('plan').filter(x=>x.d&&x.d.slice(0,10)===k&&!x.done).sort((a,b)=>a.d>b.d?1:-1)}
+const fmtP=x=>(x.d.slice(11,16)+' '+x.t).trim();
+function summary(){
+  const p0=dayPlans(0),p1=dayPlans(1),t=_get('task').filter(x=>!x.done),s=_get('shop').filter(x=>!x.done);
+  const row=(i,a,b)=>'<div class="sr"><b>'+i+' '+a+'</b><span>'+b+'</span></div>';
+  $('#sum').innerHTML='<h3>今日のまとめ</h3>'+
+    row('📅','今日の予定',p0.length?p0.map(x=>esc(fmtP(x))).join('<br>'):'なし')+
+    row('🗓️','明日の予定',p1.length?p1.length+'件（'+esc(fmtP(p1[0]))+'〜）':'なし')+
+    row('✅','残りタスク',t.length+'件')+row('🛍️','買うもの',s.length+'件')+row('👣','歩数・体重',esc(healthText()));
 }
+
+// ---- だいちゃんと会話 ----
+let chat=[];try{chat=JSON.parse(localStorage.getItem('home_chat')||'[]')}catch(e){}
+let reply=true;
+function setReply(v){reply=v;if(!v&&'speechSynthesis' in window)speechSynthesis.cancel()}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const SYS='あなたは飼い主の愛犬「だいちゃん」として、飼い主専用のアシスタントをしています。飼い主はブローカー業（リフォーム・不動産仲介・緊急対応など）で忙しい人です。声で読み上げられるので、親しみやすい話し言葉で、短く2〜3文、絵文字や記号やマークダウンは使わないでください。下の最新データを根拠に答え、わからないことは正直にわからないと言ってください。';
+function ctx(){
+  const L=(a,f)=>a.length?a.map(f).join('、'):'なし';
+  const w=wx?['今日','明日'].map((l,i)=>l+'は最高'+wx[i].hi+'度・最低'+wx[i].lo+'度・降水確率'+wx[i].rain+'%').join('、'):'取得中';
+  return '【最新データ】\n現在：'+new Date().toLocaleString('ja-JP')+'\n天気：'+w+'\n今日の予定：'+L(dayPlans(0),fmtP)+'\n明日の予定：'+L(dayPlans(1),fmtP)+'\n未完了タスク：'+L(_get('task').filter(x=>!x.done),x=>x.t)+'\n買うもの：'+L(_get('shop').filter(x=>!x.done),x=>x.t)+'\n最近のメモ：'+L(_get('memo').slice(-10),x=>x.t)+'\n相場（円）：'+(mk.length?mk.map(x=>x.name+' '+yen(x.price)+'円（24時間'+x.c24.toFixed(1)+'%）').join('、'):'未取得')+'\n健康（今日）：'+healthText();
+}
+function localAnswer(q){
+  const L=(a,f)=>a.map(f).join('、');
+  if(/予定|スケジュール/.test(q)){const i=/明日/.test(q)?1:0,a=dayPlans(i),n=i?'明日':'今日';return a.length?n+'の予定は'+a.length+'件。'+L(a,fmtP)+'。':n+'の予定はまだ入ってないよ。'}
+  if(/天気|雨|傘|気温|寒|暑/.test(q)){if(!wx)return '天気はまだ取得中だよ。';const i=/明日/.test(q)?1:0,x=wx[i];return (i?'明日':'今日')+'は最高'+x.hi+'度、最低'+x.lo+'度、雨の確率は'+x.rain+'パーセント。'+(x.rain>=50?'傘があった方がいいよ。':'傘はなくても大丈夫そうだよ。')}
+  if(/タスク|やること/.test(q)){const a=_get('task').filter(x=>!x.done);return a.length?'残りのタスクは'+a.length+'件。'+L(a,x=>x.t)+'。':'タスクは全部終わってるよ。'}
+  if(/買い物|買う|買うもの/.test(q)){const a=_get('shop').filter(x=>!x.done);return a.length?'買うものは'+L(a,x=>x.t)+'。':'買うものはないよ。'}
+  if(/メモ/.test(q)){const a=_get('memo').slice(-5);return a.length?'最近のメモは'+L(a,x=>x.t)+'。':'メモはまだないよ。'}
+  if(/歩数|体重|健康/.test(q))return '今日の記録は、'+healthText()+'だよ。';
+  if(/ビットコイン|BTC|イーサ|ETH|ソラナ|SOL|ゴールド|金価格|相場|仮想通貨/i.test(q)){if(!mk.length)return '相場はまだ取得中だよ。';return mk.map(x=>x.name+'は'+yen(x.price)+'円、24時間で'+x.c24.toFixed(1)+'パーセント').join('。')+'。'}
+  return 'ごめんね、今はAIの鍵が未設定だから、予定・天気・タスク・買い物・メモのことだけ答えられるよ。メニューで設定すると、なんでも話せるようになるよ。';
+}
+async function ask(q,hist){
+  const key=localStorage.getItem('home_key');
+  if(!key)return localAnswer(q);
+  const model=localStorage.getItem('home_model')||'gemini-4-hydrogen';
+  const contents=hist.slice(-10).map(m=>({role:m.r==='u'?'user':'model',parts:[{text:m.t}]}));
+  try{
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({systemInstruction:{parts:[{text:SYS+'\n\n'+ctx()}]},contents:contents})});
+    const j=await r.json();
+    if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);
+    return j.candidates[0].content.parts.map(p=>p.text||'').join('').trim();
+  }catch(e){return 'AIにつながらなかったよ（'+e.message+'）。\n'+localAnswer(q)}
+}
+function renderLog(){
+  const l=$('#log');if(!l)return;
+  l.innerHTML=chat.slice(-30).map(m=>'<div class="msg '+m.r+'">'+esc(m.t)+'</div>').join('')||'<div class="empty">予定、天気、タスクのこと、なんでも聞いてね。</div>';
+  l.scrollTop=l.scrollHeight;
+}
+function chatView(){
+  open_('<h2>だいちゃんと話す<button onclick="close_()">✕</button></h2><div id="log"></div><div class="add"><input id="ci" placeholder="なんでも聞いてね" onkeydown="if(event.key===\'Enter\')send()">'+(SR?'<button id="mic" onclick="mic()">🎤</button>':'')+'<button onclick="send()">送信</button></div><label class="sub"><input type="checkbox" '+(reply?'checked':'')+' onchange="setReply(this.checked)"> 声で返事を読み上げる</label>'+(SR?'':'<span class="sub">声で話しかけるには、キーボードのマイク🎤で入力してね。</span>'));
+  renderLog();
+}
+async function send(){
+  const i=$('#ci');const q=i.value.trim();if(!q)return;i.value='';
+  chat.push({r:'u',t:q});
+  const hist=chat.slice();
+  chat.push({r:'m',t:'…'});renderLog();
+  const a=await ask(q,hist);
+  chat[chat.length-1].t=a;renderLog();
+  try{localStorage.setItem('home_chat',JSON.stringify(chat.slice(-40)))}catch(e){}
+  if(reply)speak(a);
+}
+function mic(){
+  const r=new SR();r.lang='ja-JP';
+  r.onresult=e=>{$('#ci').value=e.results[0][0].transcript;send()};
+  r.onend=()=>{const m=$('#mic');if(m)m.textContent='🎤'};
+  r.onerror=()=>{};
+  $('#mic').textContent='👂';r.start();
+}
+
+// ---- 相場 ----
+let mk=[];
+const yen=n=>Math.round(n).toLocaleString('ja-JP');
+const MKN={bitcoin:'ビットコイン',ethereum:'イーサリアム',solana:'ソラナ','pax-gold':'ゴールド(PAXG)'};
+async function loadMarket(){
+  const r=await fetch('https://api.coingecko.com/api/v3/coins/markets?vs_currency=jpy&ids=bitcoin,ethereum,solana,pax-gold&sparkline=true&price_change_percentage=24h,7d');
+  const d=await r.json();if(!Array.isArray(d))throw new Error('busy');
+  mk=d.map(x=>({id:x.id,name:MKN[x.id]||x.name,price:x.current_price,c24:x.price_change_percentage_24h_in_currency||0,c7:x.price_change_percentage_7d_in_currency||0,sp:(x.sparkline_in_7d&&x.sparkline_in_7d.price)||[]}));
+  return mk;
+}
+function spark(a){
+  if(a.length<2)return '';
+  const mn=Math.min(...a),mx=Math.max(...a),w=90,h=34,st=Math.max(1,Math.floor(a.length/40));
+  const pts=a.filter((_,i)=>i%st===0).map((v,i,l)=>(i/(l.length-1)*w).toFixed(1)+','+(h-2-(v-mn)/(mx-mn||1)*(h-4)).toFixed(1)).join(' ');
+  const c=a[a.length-1]>=a[0]?'#2fd08a':'#ff6b6b';
+  return '<svg width="'+w+'" height="'+h+'"><polyline fill="none" stroke="'+c+'" stroke-width="2" points="'+pts+'"/></svg>';
+}
+const pc=n=>'<span class="'+(n>=0?'up':'dn')+'">'+(n>=0?'▲ +':'▼ ')+n.toFixed(1)+'%</span>';
+async function stockView(){
+  open_('<h2>相場<button onclick="close_()">✕</button></h2><div id="mk"><div class="empty">取得中…</div></div><p class="sub">円建て。データはCoinGeckoの無料版で、少し遅れることがあります。ゴールドは金1オンスに連動するPAXGです。</p><a class="link" href="https://www.google.com/finance/" target="_blank" rel="noopener">株はGoogleファイナンス</a> <button class="link" onclick="analysisView()">📊 RSI・EMA分析</button><div class="imp"><b>ETFの資金流入・流出</b><p class="sub">無料で自動取得できる数字データがないので、AIの検索で調べます（メニューでAIの鍵が必要）。</p><button class="link" onclick="etfAsk()">🤖 最新の流出入を調べる</button> <a class="link" href="https://farside.co.uk/btc/" target="_blank" rel="noopener">数字の表(BTC)</a><div id="etf" class="msg m" style="display:none;margin-top:12px"></div></div>');
+  try{
+    await loadMarket();
+    const box=$('#mk');if(!box)return;
+    box.innerHTML=mk.map(x=>'<div class="row"><span><b>'+esc(x.name)+'</b><small>7日 '+pc(x.c7)+'</small></span>'+spark(x.sp)+'<span style="flex:none;text-align:right"><b>¥'+yen(x.price)+'</b><small>24h '+pc(x.c24)+'</small></span></div>').join('');
+  }catch(e){const box=$('#mk');if(box)box.innerHTML='<div class="empty">取得できませんでした（無料枠の混雑かも）。少し待ってもう一度開いてください。</div>'}
+}
+loadMarket().catch(()=>{});
+
+// ---- ニュース ----
+const gn=q=>'https://news.google.com/rss/search?q='+encodeURIComponent(q)+'&hl=ja&gl=JP&ceid=JP:ja';
+const NEWS=[['主要','https://news.google.com/rss?hl=ja&gl=JP&ceid=JP:ja'],['経済',gn('経済 市場')],['仮想通貨',gn('ビットコイン 仮想通貨')],['金・為替',gn('ゴールド 金価格 ドル円')],['不動産',gn('不動産 リフォーム')],['ETF資金',gn('ビットコインETF 資金流入 流出')]];
+let newsTitles=[];
+async function newsView(i){
+  const tabs='<div class="nt">'+NEWS.map((n,j)=>'<button class="'+(j===i?'on':'')+'" onclick="newsView('+j+')">'+n[0]+'</button>').join('')+'</div>';
+  open_('<h2>ニュース<button onclick="close_()">✕</button></h2>'+tabs+'<div id="nw"><div class="empty">取得中…</div></div>');
+  try{
+    const r=await fetch('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(NEWS[i][1]));
+    const d=await r.json();if(!d.items)throw new Error('none');
+    const it=d.items.slice(0,10);
+    newsTitles=it.map(x=>x.title.replace(/\s-\s[^-]*$/,''));
+    const box=$('#nw');if(!box)return;
+    box.innerHTML='<p><button class="link" onclick="speak(newsTitles.slice(0,5).join(\'。\'))">🔊 上から5件を聞く</button></p><div class="news">'+it.map(x=>'<div class="row"><span><a href="'+esc(x.link)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a><small>'+esc((x.pubDate||'').slice(0,16))+'</small></span></div>').join('')+'</div>';
+  }catch(e){const box=$('#nw');if(box)box.innerHTML='<div class="empty">取得できませんでした。少し待ってもう一度開いてください。</div>'}
+}
+
+// ---- 予定の取り込み ----
+function addPlans(list){
+  const cur=_get('plan');let n=0;
+  list.forEach(x=>{if(!x.t)return;if(cur.some(c=>c.t===x.t&&c.d===x.d))return;cur.push({id:Date.now()+n+Math.floor(Math.random()*1000),t:x.t,d:x.d||'',done:false});n++});
+  store.set('plan',cur);return n;
+}
+function parseICS(txt){
+  const out=[];txt=txt.replace(/\r?\n[ \t]/g,'');
+  txt.split('BEGIN:VEVENT').slice(1).forEach(b=>{
+    const sm=b.match(/\nSUMMARY[^:\n]*:(.*)/),dm=b.match(/\nDTSTART[^:\n]*:(\d{8})(?:T(\d{2})(\d{2})\d{2}(Z?))?/);
+    if(!sm||!dm)return;
+    const t=sm[1].replace(/\\n/g,' ').replace(/\\([,;])/g,'$1').trim();
+    let y=+dm[1].slice(0,4),mo=+dm[1].slice(4,6),da=+dm[1].slice(6,8),d;
+    if(dm[2]===undefined)d=ymd(new Date(y,mo-1,da));
+    else{const dt=dm[4]?new Date(Date.UTC(y,mo-1,da,+dm[2],+dm[3])):new Date(y,mo-1,da,+dm[2],+dm[3]);const p=x=>String(x).padStart(2,'0');d=ymd(dt)+'T'+p(dt.getHours())+':'+p(dt.getMinutes())}
+    out.push({t:t,d:d});
+  });
+  return out;
+}
+function importICS(inp){
+  const f=inp.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{const l=parseICS(String(r.result));const n=addPlans(l);$('#imsg').textContent=l.length+'件中、'+n+'件を予定に取り込みました（重複は除外）。'};
+  r.readAsText(f);
+}
+let oldKeys=[];
+function normDate(v,tm){
+  if(typeof v!=='string')return '';
+  const m=v.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);if(!m)return '';
+  const p=x=>String(x).padStart(2,'0');let d=m[1]+'-'+p(m[2])+'-'+p(m[3]);
+  const t=(v.match(/(\d{1,2}):(\d{2})/)||(typeof tm==='string'&&tm.match(/(\d{1,2}):(\d{2})/)));
+  return t?d+'T'+p(t[1])+':'+t[2]:d;
+}
+function scanOld(){
+  oldKeys=[];
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);if(k.indexOf('home_')===0)continue;
+    try{const v=JSON.parse(localStorage.getItem(k));if(Array.isArray(v)&&v.length&&typeof v[0]==='object')oldKeys.push({k:k,n:v.length})}catch(e){}
+  }
+  $('#oldres').innerHTML=oldKeys.length?oldKeys.map((o,i)=>'<div class="row"><span>'+esc(o.k)+'<small>'+o.n+'件</small></span><button class="link" onclick="importKey('+i+')">取り込む</button></div>').join(''):'<div class="empty">見つかりませんでした。予定ナビを開いたのと同じブラウザ（ChromeならChrome）で、このページを開いてください。</div>';
+}
+function importKey(i){
+  let v=[];try{v=JSON.parse(localStorage.getItem(oldKeys[i].k))}catch(e){}
+  const TF=['t','title','name','summary','text','content','subject','内容','予定','タイトル'],DF=['d','date','start','datetime','day','when','日付'],TM=['time','startTime','時間'];
+  const pick=(o,f)=>{for(const k of f)if(typeof o[k]==='string'&&o[k])return o[k];return ''};
+  const l=v.map(o=>({t:pick(o,TF),d:normDate(pick(o,DF),pick(o,TM))}));
+  const n=addPlans(l);$('#imsg').textContent=l.length+'件中、'+n+'件を予定に取り込みました（日付が読めないものは日付なしで入ります）。'
+}
+
+// ---- 健康（歩数・体重） ----
+function hget(){try{return JSON.parse(localStorage.getItem('home_health')||'{}')}catch(e){return{}}}
+function hset(o){try{localStorage.setItem('home_health',JSON.stringify(o))}catch(e){}}
+function healthText(){const c=hget()[ymd(new Date())];return c?'歩数 '+(c.s!=null?c.s+'歩':'未入力')+'、体重 '+(c.w!=null?c.w+'kg':'未入力'):'未入力'}
+(function(){
+  const q=new URLSearchParams(location.search),st=q.get('steps'),w=q.get('weight');
+  if(!st&&!w)return;
+  const o=hget(),k=ymd(new Date());o[k]=o[k]||{};
+  if(st&&+st>=0)o[k].s=Math.round(+st);
+  if(w&&+w>0)o[k].w=Math.round(+w*10)/10;
+  hset(o);try{history.replaceState(null,'',location.pathname)}catch(e){}
+})();
+function healthView(msg){
+  const o=hget(),ks=Object.keys(o).sort(),c=o[ymd(new Date())]||{},ws=ks.filter(k=>o[k].w!=null).slice(-30).map(k=>o[k].w);
+  open_('<h2>健康<button onclick="close_()">✕</button></h2><div class="cfg"><label>今日の歩数</label><input id="hs" type="number" inputmode="numeric" value="'+(c.s!=null?c.s:'')+'"><label>今日の体重（kg）</label><input id="hw" type="number" inputmode="decimal" step="0.1" value="'+(c.w!=null?c.w:'')+'"><p><button class="link" onclick="saveHealth()">保存</button><span class="ok">'+(msg||'')+'</span></p></div>'+
+    (ws.length>1?'<p class="sub">体重の推移（'+ws.length+'日分）</p>'+spark(ws).replace('width="90" height="34"','width="100%" height="34" viewBox="0 0 90 34" preserveAspectRatio="none"'):'')+
+    ks.slice(-14).reverse().map(k=>'<div class="row"><span>'+k.slice(5).replace('-','/')+'</span><span style="text-align:right">'+(o[k].s!=null?o[k].s.toLocaleString('ja-JP')+'歩　':'')+(o[k].w!=null?o[k].w+'kg':'')+'</span></div>').join(''));
+}
+function saveHealth(){
+  const o=hget(),k=ymd(new Date()),a=$('#hs').value,b=$('#hw').value;
+  o[k]=o[k]||{};if(a!=='')o[k].s=Math.round(+a);if(b!=='')o[k].w=+b;
+  hset(o);healthView('保存したよ');summary();
+}
+
+// ---- RSI・EMA分析 ----
+const hist={};
+async function loadHist(id){
+  if(hist[id])return hist[id];
+  const r=await fetch('https://api.coingecko.com/api/v3/coins/'+id+'/market_chart?vs_currency=jpy&days=90&interval=daily');
+  const d=await r.json();if(!d.prices)throw new Error('busy');
+  return hist[id]=d.prices.map(p=>p[1]);
+}
+function ema(a,n){const k=2/(n+1);let e=a[0];return a.map((v,i)=>i?(e=v*k+e*(1-k)):v)}
+function rsi(a,n){
+  n=n||14;if(a.length<=n)return null;let g=0,l=0;
+  for(let i=1;i<=n;i++){const d=a[i]-a[i-1];if(d>=0)g+=d;else l-=d}
+  g/=n;l/=n;
+  for(let i=n+1;i<a.length;i++){const d=a[i]-a[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n}
+  return l===0?100:100-100/(1+g/l);
+}
+function lineChart(ser,cols){
+  const W=300,H=110,all=[].concat.apply([],ser),mn=Math.min.apply(null,all),mx=Math.max.apply(null,all);
+  return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;margin:8px 0">'+ser.map((a,j)=>'<polyline fill="none" stroke="'+cols[j]+'" stroke-width="'+(j?1.6:2.2)+'" points="'+a.map((v,i)=>(i/(a.length-1)*W).toFixed(1)+','+(H-4-(v-mn)/(mx-mn||1)*(H-8)).toFixed(1)).join(' ')+'"/>').join('')+'</svg>';
+}
+async function analysisView(){
+  open_('<h2>RSI・EMA分析<button onclick="close_()">✕</button></h2><div id="an"></div><p class="sub">日足90日分から計算。線は 白=価格、オレンジ=EMA20、紫=EMA50。あくまで目安で、売買をすすめるものではありません。</p><div class="imp"><b>用語ワンポイント</b><p class="sub">RSI：買われすぎ・売られすぎを0〜100で見る指標。70以上は上がり過ぎ、30以下は下がり過ぎの目安。<br>EMA：直近を重く見た平均線。短い線（20日）が長い線（50日）の上にあり、価格もその上なら上昇の流れ。</p></div>');
+  for(const id of ['bitcoin','ethereum','solana','pax-gold']){
+    const box=$('#an');if(!box)return;
+    const c=document.createElement('div');c.className='cardx';c.innerHTML='<b>'+MKN[id]+'</b> 取得中…';box.appendChild(c);
+    try{
+      const a=await loadHist(id),e20=ema(a,20),e50=ema(a,50),r=rsi(a),n=a.length,last=a[n-1];
+      const rs=r>=70?'買われすぎ（過熱ぎみ）':r<=30?'売られすぎ（反発しやすい目安）':'中立';
+      const tr=(e20[n-1]>e50[n-1]&&last>e20[n-1])?'上昇トレンド':(e20[n-1]<e50[n-1]&&last<e20[n-1])?'下降トレンド':'方向感があいまい';
+      const cut=Math.max(0,n-60);
+      c.innerHTML='<b>'+MKN[id]+'</b>　¥'+yen(last)+lineChart([a.slice(cut),e20.slice(cut),e50.slice(cut)],['#e6f4ff','#ffb347','#b48cff'])+'<div class="sr"><b>RSI</b><span>'+r.toFixed(0)+'：'+rs+'</span></div><div class="sr"><b>EMA</b><span>'+tr+'</span></div>';
+    }catch(e){c.innerHTML='<b>'+MKN[id]+'</b>　取得できませんでした（少し待って開き直してね）'}
+    await new Promise(f=>setTimeout(f,1200));
+  }
+}
+
+// ---- ETF資金フロー（AI検索） ----
+async function etfAsk(){
+  const key=localStorage.getItem('home_key'),box=$('#etf');if(!box)return;
+  box.style.display='block';
+  if(!key){box.textContent='先にメニューでAIの鍵を設定してね。';return}
+  box.textContent='調べています…（少し時間がかかります）';
+  const model=localStorage.getItem('home_model')||'gemini-4-hydrogen';
+  const prompt='米国上場のスポットビットコインETFとイーサリアムETFについて、直近の資金の流入・流出（日次の純流入額と最近1週間の傾向）を最新情報で調べ、日本語で初心者にもわかるように短い文章でまとめてください。数字には日付と情報源を添え、確認できない数字は書かないでください。';
+  try{
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],tools:[{google_search:{}}]})});
+    const j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);
+    const cand=j.candidates[0],txt=cand.content.parts.map(x=>x.text||'').join('').trim();
+    const src=((cand.groundingMetadata&&cand.groundingMetadata.groundingChunks)||[]).slice(0,3).filter(x=>x.web).map(x=>'<br><a href="'+esc(x.web.uri)+'" target="_blank" rel="noopener" style="color:var(--glow)">'+esc(x.web.title||'情報源')+'</a>').join('');
+    box.innerHTML=esc(txt)+(src?'<br><small>情報源：</small>'+src:'');
+  }catch(e){box.textContent='調べられませんでした（'+e.message+'）。ニュースの「ETF資金」タブも見てみてね。'}
+}
+
+// ---- メニュー（設定） ----
+function menuView(){
+  const k=localStorage.getItem('home_key')||'',m=localStorage.getItem('home_model')||'gemini-4-hydrogen';
+  open_('<h2>メニュー<button onclick="close_()">✕</button></h2><div class="cfg"><b>AIの設定（無料）</b><p class="sub">Googleの無料AI（Gemini）の鍵を入れると、だいちゃんがなんでも答えてくれます。鍵はこのスマホの中だけに保存されます。</p><a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">鍵を無料で作る</a><label>APIキー</label><input id="gk" type="password" value="'+esc(k)+'" autocomplete="off"><label>モデル名（動かなくなったらここを変える）</label><input id="gm" value="'+esc(m)+'"><p><button class="link" onclick="saveCfg()">保存</button><span class="ok" id="okm"></span></p></div><div class="imp"><b>予定を取り込む</b><p class="sub">① カレンダーのファイル（.ics）を選ぶ</p><input type="file" id="ics" accept=".ics,text/calendar" onchange="importICS(this)"><p class="sub">② これまでの予定ナビの保存データを探す</p><button class="link" onclick="scanOld()">探す</button><div id="oldres"></div><p class="ok" id="imsg"></p></div><p><a class="link" href="./">これまでの予定ナビを開く</a></p>');
+}
+function saveCfg(){
+  try{localStorage.setItem('home_key',$('#gk').value.trim());localStorage.setItem('home_model',$('#gm').value.trim()||'gemini-4-hydrogen');$('#okm').textContent='保存したよ'}catch(e){$('#okm').textContent='保存できませんでした'}
+}
+
 function go(k){
   if(names[k])return listView(k);
   if(k==='weather')return weatherView();
-  if(k==='stock')return linkView('株式','自動表示は次のステップで作ります。今はGoogleファイナンスを開きます。','https://www.google.com/finance/','開く');
-  if(k==='news')return linkView('ニュース','自動表示は次のステップで作ります。今はGoogleニュースを開きます。','https://news.google.com/?hl=ja&gl=JP&ceid=JP:ja','開く');
-  if(k==='health')return open_('<h2>健康<button onclick="close_()">✕</button></h2><p>歩数や体重の自動表示は、iPhoneのショートカットと連携する作りになります。次のステップで一緒に準備しましょう。</p>');
-  if(k==='talk')return open_('<h2>トーク<button onclick="close_()">✕</button></h2><p>だいちゃんとの会話は次のステップで作ります。</p>');
+  if(k==='stock')return stockView();
+  if(k==='news')return newsView(0);
+  if(k==='health')return healthView();
+  if(k==='talk')return chatView();
   if(k==='menu')return menuView();
 }
 document.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.k)));
