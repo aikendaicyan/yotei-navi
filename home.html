@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>予定ナビ ホーム</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a1226">
+<style>
+:root{--bg:#0a1226;--panel:#11284f;--line:#2a6fb0;--glow:#4fd1ff;--text:#e6f4ff;--sub:#8fb4d6;--hot:#9b2f2a;--accent:#2b7de9}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+body{max-width:480px;margin:0 auto;min-height:100vh;padding:calc(env(safe-area-inset-top,0px) + 14px) 14px calc(env(safe-area-inset-bottom,0px) + 92px);background:radial-gradient(ellipse at 50% 30%,#12305e 0%,var(--bg) 70%)}
+.top{display:flex;gap:8px;align-items:stretch;margin-bottom:10px}
+.cut{clip-path:polygon(10% 0,100% 0,100% 88%,90% 100%,0 100%,0 12%);background:linear-gradient(160deg,#16396b,#0e2347);border:0;position:relative}
+.box{padding:10px 8px;text-align:center;flex:1}
+.box b{display:block;font-size:30px;line-height:1.1}
+.box small{color:var(--sub);font-size:12px}
+.date small:first-child{display:block;letter-spacing:.2em;color:var(--glow)}
+.center{flex:1.25;text-align:center;font-size:12px;color:var(--sub)}
+.center .on{color:var(--glow);letter-spacing:.15em;font-size:11px;margin-bottom:4px}
+.center .on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#2fd08a;margin-right:6px}
+.gauge{margin:0 auto 4px;padding:10px;font-size:20px;font-weight:700;clip-path:polygon(6% 0,100% 0,100% 100%,0 100%,0 0);background:#12305e;border-radius:6px}
+.wx{flex:1.1;display:flex;font-size:12px;text-align:center}
+.wx div{flex:1;padding:8px 2px}
+.wx i{display:block;font-style:normal;font-size:22px}
+.hi{color:#ffb347;font-weight:700}.lo{color:#6ec6ff;font-weight:700}
+.stage{display:grid;grid-template-columns:72px 1fr 72px;gap:8px;margin:6px 0}
+.col{display:flex;flex-direction:column;justify-content:space-between;gap:6px}
+.mb{background:none;border:0;color:var(--text);padding:0;font:inherit;text-align:center}
+.mb span{display:grid;place-items:center;height:72px;font-size:30px;clip-path:polygon(25% 0,100% 0,100% 75%,75% 100%,0 100%,0 25%);background:linear-gradient(160deg,#1a4177,#0e2347)}
+.mb.red span{background:linear-gradient(160deg,#b8433b,var(--hot))}
+.mb em{display:block;font-style:normal;font-size:13px;margin-top:4px;font-weight:600}
+.mb:active span{filter:brightness(1.4)}
+.hero{display:grid;place-items:center;position:relative;min-height:330px}
+.ring{position:absolute;inset:6px 0;border:1px solid rgba(79,209,255,.25);border-radius:50%}
+.face{width:min(210px,100%);aspect-ratio:1;border-radius:50%;border:3px solid var(--glow);box-shadow:0 0 26px rgba(79,209,255,.55);background:#0e2347 center/cover;display:grid;place-items:center;font-size:96px;overflow:hidden}
+.face img{width:100%;height:100%;object-fit:cover}
+.bubble{padding:14px 16px 16px;margin-top:4px;background:linear-gradient(160deg,#16396b,#0e2347);border:1px solid var(--line);border-radius:10px}
+.bubble h3{margin:0 0 6px;font-size:12px;color:var(--glow);letter-spacing:.2em;text-align:center}
+.bubble p{margin:0;font-size:17px;line-height:1.7;font-weight:600}
+.tabs{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;display:flex;background:#0b1b3a;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+.tabs button{flex:1;background:none;border:0;color:var(--sub);padding:10px 0 8px;font:inherit;font-size:12px}
+.tabs button b{display:block;font-size:22px;font-weight:400}
+.tabs .on{background:var(--accent);color:#fff}
+.sheet{position:fixed;inset:0;background:rgba(4,9,22,.8);display:none;align-items:flex-end;z-index:5}
+.sheet.open{display:flex}
+.sheet>div{width:100%;max-width:480px;margin:0 auto;max-height:82vh;overflow:auto;background:#0e2347;border:1px solid var(--line);border-radius:16px 16px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 20px)}
+.sheet h2{margin:0 0 12px;font-size:18px;display:flex;justify-content:space-between}
+.sheet h2 button{background:none;border:0;color:var(--sub);font-size:22px}
+.add{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.add input{flex:1 1 120px;min-width:0;padding:11px;border-radius:8px;border:1px solid var(--line);background:#0a1830;color:var(--text);font-size:16px}
+.add button,.link{padding:11px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-size:16px;font-weight:700;text-decoration:none;display:inline-block}
+.row{display:flex;align-items:center;gap:10px;padding:11px 4px;border-bottom:1px solid rgba(79,209,255,.15)}
+.row span{flex:1;font-size:16px}
+.row small{display:block;color:var(--sub);font-size:12px}
+.row .x{background:none;border:0;color:var(--sub);font-size:20px}
+.row .ck{width:22px;height:22px;accent-color:var(--accent)}
+.done span{text-decoration:line-through;color:var(--sub)}
+.empty{color:var(--sub);padding:14px 4px}
+.sheet p{line-height:1.7}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="cut box date"><small>DATE</small><b id="d">--/--</b><small id="dw">--</small></div>
+  <div class="center"><div class="on">SYSTEM ONLINE</div><div class="gauge">100<small>/100</small></div>システム稼働率</div>
+  <div class="cut wx"><div><small>今日</small><i id="w0">⏳</i><span id="t0"></span></div><div><small>明日</small><i id="w1">⏳</i><span id="t1"></span></div></div>
+</div>
+
+<div class="stage">
+  <div class="col">
+    <button class="mb" data-k="plan"><span>📅</span><em>予定</em></button>
+    <button class="mb" data-k="memo"><span>📝</span><em>メモ</em></button>
+    <button class="mb" data-k="task"><span>✅</span><em>タスク</em></button>
+    <button class="mb" data-k="weather"><span>⛅</span><em>天気</em></button>
+  </div>
+  <div class="hero"><div class="ring"></div><div class="face" id="face">🐶</div></div>
+  <div class="col">
+    <button class="mb" data-k="shop"><span>🛍️</span><em>買い物</em></button>
+    <button class="mb" data-k="stock"><span>📈</span><em>株式</em></button>
+    <button class="mb" data-k="health"><span>💙</span><em>健康</em></button>
+    <button class="mb red" data-k="news"><span>📰</span><em>ニュース</em></button>
+  </div>
+</div>
+
+<div class="bubble" id="bub"><h3>だいちゃん 🔊 タップで読み上げ</h3><p id="say">読み込み中…</p></div>
+
+<nav class="tabs">
+  <button data-k="talk"><b>💬</b>トーク</button>
+  <button data-k="news"><b>📰</b>ニュース</button>
+  <button class="on"><b>🏠</b>ホーム</button>
+  <button data-k="memo"><b>📝</b>メモ</button>
+  <button data-k="menu"><b>▦</b>メニュー</button>
+</nav>
+
+<div class="sheet" id="sheet"><div id="sb"></div></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const names={plan:'予定',memo:'メモ',task:'タスク',shop:'買い物'};
+const store={
+  get(k){try{return JSON.parse(localStorage.getItem('home_'+k)||'[]')}catch(e){return[]}},
+  set(k,v){try{localStorage.setItem('home_'+k,JSON.stringify(v))}catch(e){}}
+};
+let wx=null;
+
+// 日付と時計
+function tick(){
+  const n=new Date(),w='日月火水木金土'[n.getDay()],p=x=>String(x).padStart(2,'0');
+  $('#d').textContent=p(n.getMonth()+1)+'/'+p(n.getDate());
+  $('#dw').textContent=w+'曜日 '+p(n.getHours())+':'+p(n.getMinutes());
+}
+tick();setInterval(tick,30000);
+
+// だいちゃんの写真（dog.png を同じ場所に置くと表示）
+const img=new Image();img.src='dog.png';
+img.onload=()=>{$('#face').textContent='';$('#face').appendChild(img)};
+
+// 天気（Open-Meteo・無料・キー不要）
+const wIcon=c=>c===0?'☀️':c<3?'⛅':c<4?'☁️':c<50?'🌫️':c<60?'🌦️':c<70?'🌧️':c<80?'🌨️':c<90?'🌧️':'⛈️';
+async function loadWx(lat,lon){
+  try{
+    const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=2');
+    const d=(await r.json()).daily;
+    wx=[0,1].map(i=>({i:wIcon(d.weather_code[i]),hi:Math.round(d.temperature_2m_max[i]),lo:Math.round(d.temperature_2m_min[i]),rain:d.precipitation_probability_max[i]}));
+    wx.forEach((x,i)=>{$('#w'+i).textContent=x.i;$('#t'+i).innerHTML='<span class="hi">'+x.hi+'°</span>/<span class="lo">'+x.lo+'°</span><br>💧'+x.rain+'%'});
+  }catch(e){$('#w0').textContent='–';$('#w1').textContent='–'}
+  say();
+}
+if(navigator.geolocation){
+  navigator.geolocation.getCurrentPosition(p=>loadWx(p.coords.latitude,p.coords.longitude),()=>loadWx(35.68,139.69),{timeout:6000});
+}else loadWx(35.68,139.69);
+
+// だいちゃんのひとこと（今ある情報から作る）
+function say(){
+  const h=new Date().getHours(),today=new Date().toISOString().slice(0,10);
+  const g=h<5?'夜更かしだね':h<11?'おはよう':h<17?'お疲れさま':'今日もお疲れさま';
+  const plans=store.get('plan').filter(x=>x.d&&x.d.slice(0,10)===today&&!x.done);
+  const tasks=store.get('task').filter(x=>!x.done);
+  let s=g+'！';
+  if(plans.length)s+='今日の予定は'+plans.length+'件。最初は「'+plans.sort((a,b)=>a.d>b.d?1:-1)[0].t+'」だよ。';
+  else s+='今日の予定はまだ入ってないよ。';
+  if(wx){
+    if(wx[0].rain>=60)s+='雨の確率'+wx[0].rain+'%、傘を持っていこう。';
+    else s+='天気は'+wx[0].i+' '+wx[0].hi+'°/'+wx[0].lo+'°。';
+  }
+  if(tasks.length)s+='タスクが'+tasks.length+'件残ってるよ。';
+  $('#say').textContent=s;
+}
+const _get=k=>store.get(k);
+
+// 音声で読み上げ（iPhoneの標準の日本語音声・無料）
+function speak(){
+  if(!('speechSynthesis' in window))return;
+  speechSynthesis.cancel();
+  const t=$('#say').textContent.replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu,'').replace(/°/g,'度').replace(/\//g,'、').replace(/(\d+)%/g,'$1パーセント');
+  const u=new SpeechSynthesisUtterance(t);
+  u.lang='ja-JP';u.rate=1.05;
+  const v=speechSynthesis.getVoices().find(x=>x.lang==='ja-JP'||x.lang==='ja_JP');
+  if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+$('#bub').addEventListener('click',speak);
+$('#face').addEventListener('click',speak);
+if('speechSynthesis' in window)speechSynthesis.getVoices();
+
+// 画面（シート）
+function open_(html){$('#sb').innerHTML=html;$('#sheet').classList.add('open')}
+function close_(){$('#sheet').classList.remove('open');say()}
+$('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')close_()});
+
+function listView(k){
+  const items=_get(k);
+  const isPlan=k==='plan';
+  if(isPlan)items.sort((a,b)=>(a.d||'9')>(b.d||'9')?1:-1);
+  let h='<h2>'+names[k]+'<button onclick="close_()">✕</button></h2>';
+  h+='<div class="add"><input id="ni" placeholder="'+names[k]+'を入力">'+(isPlan?'<input id="nd" type="datetime-local">':'')+'<button onclick="addItem(\''+k+'\')">追加</button></div>';
+  if(!items.length)h+='<div class="empty">まだ何もありません。上から追加してください。</div>';
+  items.forEach((x,i)=>{
+    h+='<div class="row'+(x.done?' done':'')+'">'+(k!=='memo'?'<input class="ck" type="checkbox" '+(x.done?'checked':'')+' onchange="toggle(\''+k+'\','+x.id+')">':'')+'<span>'+esc(x.t)+(x.d?'<small>'+x.d.replace('T',' ')+'</small>':'')+'</span><button class="x" onclick="del(\''+k+'\','+x.id+')">🗑</button></div>';
+  });
+  open_(h);
+}
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function addItem(k){
+  const t=$('#ni').value.trim();if(!t)return;
+  const l=_get(k);l.push({id:Date.now(),t:t,d:$('#nd')?$('#nd').value:'',done:false});
+  store.set(k,l);listView(k);
+}
+function toggle(k,id){const l=_get(k);const x=l.find(y=>y.id===id);x.done=!x.done;store.set(k,l);listView(k)}
+function del(k,id){store.set(k,_get(k).filter(y=>y.id!==id));listView(k)}
+
+function weatherView(){
+  let h='<h2>天気<button onclick="close_()">✕</button></h2>';
+  if(!wx)h+='<p class="empty">天気を取得中です。</p>';
+  else['今日','明日'].forEach((n,i)=>{h+='<div class="row"><span>'+n+' '+wx[i].i+'<small>最高 '+wx[i].hi+'° / 最低 '+wx[i].lo+'° / 降水確率 '+wx[i].rain+'%</small></span></div>'});
+  open_(h);
+}
+function linkView(title,msg,url,label){
+  open_('<h2>'+title+'<button onclick="close_()">✕</button></h2><p>'+msg+'</p><a class="link" href="'+url+'" target="_blank" rel="noopener">'+label+'</a>');
+}
+function menuView(){
+  open_('<h2>メニュー<button onclick="close_()">✕</button></h2><p>ここに既存の予定ナビへのリンクや設定を足していけます。</p><a class="link" href="./">これまでの予定ナビを開く</a>');
+}
+function go(k){
+  if(names[k])return listView(k);
+  if(k==='weather')return weatherView();
+  if(k==='stock')return linkView('株式','自動表示は次のステップで作ります。今はGoogleファイナンスを開きます。','https://www.google.com/finance/','開く');
+  if(k==='news')return linkView('ニュース','自動表示は次のステップで作ります。今はGoogleニュースを開きます。','https://news.google.com/?hl=ja&gl=JP&ceid=JP:ja','開く');
+  if(k==='health')return open_('<h2>健康<button onclick="close_()">✕</button></h2><p>歩数や体重の自動表示は、iPhoneのショートカットと連携する作りになります。次のステップで一緒に準備しましょう。</p>');
+  if(k==='talk')return open_('<h2>トーク<button onclick="close_()">✕</button></h2><p>だいちゃんとの会話は次のステップで作ります。</p>');
+  if(k==='menu')return menuView();
+}
+document.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.k)));
+</script>
+</body>
+</html>
