@@ -149,6 +149,7 @@ body{max-width:480px;margin:0 auto;min-height:100vh;padding:calc(env(safe-area-i
 
 <div class="cap" id="cosname"></div>
 <div class="bubble" id="bub"><h3>HAYATO</h3><p id="say">読み込み中…</p></div>
+<div class="cap" id="vstat"></div>
 <div class="bubble sum" id="sum"></div>
 
 <nav class="tabs">
@@ -213,43 +214,66 @@ const _get=k=>store.get(k);
 
 // 音声で読み上げ（iPhoneの標準の日本語音声・無料）
 function cleanTxt(txt){return (typeof txt==='string'?txt:$('#say').textContent).replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu,'').replace(/°/g,'度').replace(/\//g,'、').replace(/(\d+)%/g,'$1パーセント')}
-let actx=null,curSrc=null;
+let actx=null,curSrcs=[];
+const ttsCache=new Map();
+function setVstat(m){const e=$('#vstat');if(e)e.textContent='声：'+m}
 function unlockAudio(){try{if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(C)actx=new C()}if(actx&&actx.state==='suspended')actx.resume()}catch(e){}}
 ['pointerdown','touchstart','click'].forEach(ev=>document.addEventListener(ev,unlockAudio,{passive:true}));
 function lsget(k,d){try{return localStorage.getItem(k)||d}catch(e){return d}}
 function setTalk(on,id){const f=$('#fig');if(on)f.classList.add('talk');else if(id===window.spkId)f.classList.remove('talk')}
-function stopVoice(){if('speechSynthesis' in window)speechSynthesis.cancel();if(curSrc){try{curSrc.stop()}catch(e){}curSrc=null}}
+function stopVoice(){if('speechSynthesis' in window)speechSynthesis.cancel();curSrcs.forEach(x=>{try{x.stop()}catch(e){}});curSrcs=[]}
 async function speak(txt){
   const t=cleanTxt(txt);if(!t.trim())return;
   window.spkId=(window.spkId||0)+1;const id=window.spkId;
   stopVoice();
-  const key=lsget('home_key','');
-  if(key&&lsget('home_tts','1')==='1'&&actx){
+  const key=lsget('home_key',''),on=lsget('home_tts','1')==='1';
+  let why='';
+  if(key&&on&&actx){
     setTalk(true,id);
-    try{await speakGemini(t,key,id);return}catch(e){if(id!==window.spkId)return}
-  }
+    try{await speakGemini(t,key,id);return}catch(e){if(id!==window.spkId)return;why='自然な声が使えませんでした：'+String(e.message||e).slice(0,50)}
+  }else why=!key?'メニューで鍵を入れると自然な声になります':!on?'自然な声はオフです':'画面を一度タップしてください';
+  setVstat('標準の声（'+why+'）');
   speakBrowser(t,id);
 }
-async function speakGemini(t,key,id){
-  const model=lsget('home_ttsmodel','gemini-3.1-flash-tts-preview'),voice=lsget('home_voice','Puck'),p=parseFloat(lsget('home_pitch','1.3'));
-  const prompt='関西弁で話す元気な男子小学生の、少しだけ低めの声で、自然に言って：'+t;
-  const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),20000);
+function splitTxt(t){
+  const parts=t.match(/[^。！？!?]+[。！？!?]?/g)||[t],size=Math.max(55,Math.ceil(t.length/3)),out=[];let cur='';
+  parts.forEach(q=>{if(cur&&(cur+q).length>size){out.push(cur);cur=q}else cur+=q});
+  if(cur)out.push(cur);return out.slice(0,4);
+}
+async function fetchPcm(t,key){
+  const model=lsget('home_ttsmodel','gemini-3.1-flash-tts-preview'),voice=lsget('home_voice','Puck'),ck=model+'|'+voice+'|'+t;
+  if(ttsCache.has(ck))return ttsCache.get(ck);
+  const prompt='関西弁で話す元気な男子小学生の、少しだけ低めの声で、つっかえずになめらかに、自然な会話のテンポで言って：'+t;
+  const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),25000);
   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}},languageCode:'ja-JP'}}})});
   clearTimeout(to);
   const j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);
-  const part=(j.candidates[0].content.parts||[]).find(x=>x.inlineData);if(!part)throw new Error('no audio');
-  if(id!==window.spkId)return;
+  const part=((j.candidates&&j.candidates[0].content.parts)||[]).find(x=>x.inlineData);if(!part)throw new Error('no audio');
   const bin=atob(part.inlineData.data),n=bin.length>>1,f32=new Float32Array(n);
   for(let i=0;i<n;i++){let v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8);if(v>=32768)v-=65536;f32[i]=v/32768}
-  const buf=actx.createBuffer(1,n,24000);buf.copyToChannel(f32,0);
-  const src=actx.createBufferSource();src.buffer=buf;src.playbackRate.value=1+(p-1)*0.35;src.connect(actx.destination);
-  curSrc=src;src.onended=()=>{if(curSrc===src)curSrc=null;setTalk(false,id)};
-  setTalk(true,id);src.start();
+  if(ttsCache.size>30)ttsCache.delete(ttsCache.keys().next().value);
+  ttsCache.set(ck,f32);return f32;
+}
+async function speakGemini(t,key,id){
+  const ps=splitTxt(t).map(c=>{const p=fetchPcm(c,key);p.catch(()=>{});return p});
+  const rate=1+(parseFloat(lsget('home_pitch','1.15'))-1)*0.35;
+  let when=0,last=null;
+  for(let i=0;i<ps.length;i++){
+    let f32;
+    try{f32=await ps[i]}catch(e){if(i===0)throw e;break}
+    if(id!==window.spkId)return;
+    const buf=actx.createBuffer(1,f32.length,24000);buf.copyToChannel(f32,0);
+    const src=actx.createBufferSource();src.buffer=buf;src.playbackRate.value=rate;src.connect(actx.destination);
+    const at=Math.max(actx.currentTime+0.03,when);src.start(at);when=at+buf.duration/rate;
+    last=src;curSrcs.push(src);
+    if(i===0)setVstat('自然な声（'+lsget('home_voice','Puck')+'）');
+  }
+  if(last){last.onended=()=>setTalk(false,id)}else setTalk(false,id);
 }
 function speakBrowser(t,id){
   if(!('speechSynthesis' in window)){setTalk(false,id);return}
   const u=new SpeechSynthesisUtterance(t);
-  u.lang='ja-JP';u.rate=1.08;u.pitch=Math.max(.5,Math.min(2,parseFloat(lsget('home_pitch','1.3'))));
+  u.lang='ja-JP';u.rate=1.08;u.pitch=Math.max(.5,Math.min(2,parseFloat(lsget('home_pitch','1.15'))));
   const vs=speechSynthesis.getVoices().filter(x=>/^ja/i.test(x.lang.replace('_','-')));
   const v=vs.find(x=>/otoya|male|男/i.test(x.name))||vs[0];if(v)u.voice=v;
   const f=$('#fig'),stop=()=>{if(id===window.spkId)f.classList.remove('talk')};
@@ -595,7 +619,7 @@ function setCos(k){try{localStorage.setItem('home_cos',k)}catch(e){}applyCos(tru
 // ---- メニュー（設定） ----
 function menuView(){
   const k=localStorage.getItem('home_key')||'',m=localStorage.getItem('home_model')||'gemini-4-hydrogen';
-  const vo=lsget('home_voice','Puck'),pi=lsget('home_pitch','1.3'),tt=lsget('home_tts','1')==='1',tm=lsget('home_ttsmodel','gemini-3.1-flash-tts-preview');
+  const vo=lsget('home_voice','Puck'),pi=lsget('home_pitch','1.15'),tt=lsget('home_tts','1')==='1',tm=lsget('home_ttsmodel','gemini-3.1-flash-tts-preview');
   open_('<h2>メニュー<button onclick="close_()">✕</button></h2><div class="imp" style="margin:0 0 14px;padding:0;border:0"><b>HAYATOの衣装</b><p class="sub">「おまかせ」だと、予定・天気・ビットコインの動き・時間帯に合わせて自動で着替えます。</p><div class="cosg" id="cosg"></div></div><div class="cfg"><b>AIの設定（無料）</b><p class="sub">Googleの無料AI（Gemini）の鍵を入れると、HAYATOがなんでも答えてくれます。鍵はこのスマホの中だけに保存されます。</p><a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">鍵を無料で作る</a><label>APIキー</label><input id="gk" type="password" value="'+esc(k)+'" autocomplete="off"><label>モデル名（動かなくなったらここを変える）</label><input id="gm" value="'+esc(m)+'"><label>声の種類（自然な声）</label><select id="gv" style="width:100%;padding:11px;border-radius:8px;background:#0a1830;color:var(--text);border:1px solid var(--line);font-size:16px">'+['Puck','Charon','Fenrir','Orus','Leda','Zephyr','Kore'].map(v=>'<option'+(v===vo?' selected':'')+'>'+v+'</option>').join('')+'</select><label>声の高さ（上げるほど子どもっぽい）</label><input id="gp" type="range" min="0.8" max="1.6" step="0.05" value="'+pi+'"><label><input type="checkbox" id="gt" '+(tt?'checked':'')+' style="width:auto"> 自然な声を使う（AIの鍵が必要）</label><label>音声モデル名</label><input id="gtm" value="'+esc(tm)+'"><p><button class="link" onclick="testVoice()">🔊 この声で試す</button></p><p><button class="link" onclick="saveCfg()">保存</button><span class="ok" id="okm"></span></p></div><div class="imp"><b>予定を取り込む</b><p class="sub">① カレンダーのファイル（.ics）を選ぶ</p><input type="file" id="ics" accept=".ics,text/calendar" onchange="importICS(this)"><p class="sub">② これまでの予定ナビの保存データを探す</p><button class="link" onclick="scanOld()">探す</button><div id="oldres"></div><p class="ok" id="imsg"></p></div><p><a class="link" href="./">これまでの予定ナビを開く</a></p>');cosPicker();
 }
 function saveCfg(){
