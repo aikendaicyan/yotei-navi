@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>予定を取り込み中</title></head>
+<body style="background:#0a1226;color:#e6f4ff;font-family:-apple-system,'Hiragino Sans',sans-serif;padding:28px;line-height:1.8;font-size:17px">
+<p id="m">取り込み中…</p>
+<script>
+const L=[{"t": "教科会議（9時40~）", "d": "2026-12-15T09:40"}, {"t": "職員会議15時40〜", "d": "2026-12-15T16:00"}, {"t": "ブラバス", "d": "2026-12-16T20:00"}, {"t": "昼から出勤", "d": "2026-12-17T13:15"}, {"t": "免許証作成", "d": "2026-12-17T14:15"}, {"t": "ゴルフ⛳️（随園カントリークラブ）", "d": "2026-12-18T09:25"}, {"t": "夜飲み会🍻", "d": "2026-12-18T18:00"}, {"t": "宝塚市立長尾中学校長身者合宿（宝塚市）", "d": "2026-12-19T13:00"}, {"t": "夜は実家で寝る", "d": "2026-12-19T22:00"}, {"t": "あづ送迎（英検後）", "d": "2026-12-20T19:00"}, {"t": "英検送迎（朝）", "d": "2026-12-20T22:00"}, {"t": "マイナンバー到着最終予定日（簡易書留）", "d": "2026-12-21T14:00"}, {"t": "ブラバス", "d": "2026-12-21T15:00"}, {"t": "名前・住所・歳・性別・写真の相違の確認", "d": "2026-12-21T15:00"}, {"t": "動静表締め切り", "d": "2026-12-22T10:00"}, {"t": "ブラバス", "d": "2026-12-23T15:00"}, {"t": "午後休（清水翔太ライブ）", "d": "2026-12-24T15:00"}, {"t": "城崎温泉（豊岡市）", "d": "2026-12-25T15:00"}, {"t": "午前割り振り昼から年休", "d": "2026-12-25T16:00"}, {"t": "つーちゃむ晩御飯作って待ってあげておこう🍚気合い入れろ！", "d": "2026-12-27T22:00"}, {"t": "夜帰宅", "d": "2026-12-27T22:00"}, {"t": "仕事納め（大掃除）", "d": "2026-12-28T09:00"}, {"t": "休み", "d": "2026-12-29T15:00"}];
+try{
+  let cur=[];try{cur=JSON.parse(localStorage.getItem('home_plan')||'[]')}catch(e){}
+  let n=0;
+  L.forEach((x,i)=>{if(cur.some(c=>c.t===x.t&&c.d===x.d))return;cur.push({id:Date.now()+i,t:x.t,d:x.d,done:false});n++});
+  localStorage.setItem('home_plan',JSON.stringify(cur));
+  document.getElementById('m').innerHTML=L.length+'件のうち、'+n+'件の予定を入れました（重複は除外）。<br>2秒後にホームへ戻ります。<br><a href="home.html" style="color:#4fd1ff">すぐ戻る</a>';
+  setTimeout(()=>location.replace('home.html'),2000);
+}catch(e){document.getElementById('m').textContent='入れられませんでした：'+e.message}
+</script></body></html>

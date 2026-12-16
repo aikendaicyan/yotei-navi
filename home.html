@@ -314,12 +314,13 @@ function open_(html){$('#sb').innerHTML=html;$('#sheet').classList.add('open')}
 function close_(){$('#sheet').classList.remove('open');stopVoice();say()}
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')close_()});
 
-function listView(k){
+function listView(k,msg){
   const items=_get(k);
   const isPlan=k==='plan';
   if(isPlan)items.sort((a,b)=>(a.d||'9')>(b.d||'9')?1:-1);
   let h='<h2>'+names[k]+'<button onclick="close_()">✕</button></h2>';
   h+='<div class="add"><input id="ni" placeholder="'+names[k]+'を入力">'+(isPlan?'<input id="nd" type="datetime-local">':'')+'<button onclick="addItem(\''+k+'\')">追加</button></div>';
+  if(isPlan)h+='<details'+(msg?' open':'')+' style="margin-bottom:12px"><summary class="sub">📋 まとめて入れる（コピペ）</summary><p class="sub">1行に1つ。例：2026-12-15|09:40|教科会議　または　12/15 9:40 教科会議</p><textarea id="bulk" rows="6" style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0a1830;color:var(--text);font-size:15px"></textarea><p><button class="link" onclick="bulkAdd()">まとめて追加</button></p><p class="ok" id="bmsg" style="margin:0">'+esc(msg||'')+'</p></details>';
   if(!items.length)h+='<div class="empty">まだ何もありません。上から追加してください。</div>';
   items.forEach((x,i)=>{
     h+='<div class="row'+(x.done?' done':'')+'">'+(k!=='memo'?'<input class="ck" type="checkbox" '+(x.done?'checked':'')+' onchange="toggle(\''+k+'\','+x.id+')">':'')+'<span>'+esc(x.t)+(x.d?'<small>'+x.d.replace('T',' ')+'</small>':'')+'</span><button class="x" onclick="del(\''+k+'\','+x.id+')">🗑</button></div>';
@@ -489,25 +490,39 @@ function importICS(inp){
   r.onload=()=>{const l=parseICS(String(r.result));const n=addPlans(l);$('#imsg').textContent=l.length+'件中、'+n+'件を予定に取り込みました（重複は除外）。'};
   r.readAsText(f);
 }
+let lastFails=[];
 function parseLines(txt){
   if(/BEGIN:VEVENT/.test(txt))return parseICS(txt);
-  const out=[],p=x=>String(x).padStart(2,'0');
-  txt.split(/\r?\n/).forEach(line=>{
-    line=line.trim();if(!line)return;
-    let m=line.match(/^(\d{4})[-\/年.](\d{1,2})[-\/月.](\d{1,2})日?(?:[T\s]+(\d{1,2}):(\d{2}))?[\s|,\t]+(.+)$/),y,mo,da,hh,mi,t;
-    if(m){y=m[1];mo=m[2];da=m[3];hh=m[4];mi=m[5];t=m[6]}
-    else{
-      m=line.match(/^(\d{1,2})[\/月](\d{1,2})日?(?:\s+(\d{1,2}):(\d{2}))?[\s|,\t]+(.+)$/);
-      if(!m)return;y=new Date().getFullYear();mo=m[1];da=m[2];hh=m[3];mi=m[4];t=m[5];
+  const out=[],p=x=>String(x).padStart(2,'0');lastFails=[];
+  const tm=/^(\d{1,2})\s*[:：時]\s*(\d{1,2})?\s*分?$/;
+  txt.split(/\r?\n/).forEach(raw=>{
+    const line=raw.trim();if(!line)return;
+    let y,mo,da,hh,mi,t,pl='';
+    const parts=line.split(/\s*[|｜]\s*/);
+    const dm=parts[0].match(/^(\d{4})[-\/年.](\d{1,2})[-\/月.](\d{1,2})日?(?:[T\s]+(\d{1,2}):(\d{2}))?$/)||parts[0].match(/^()(\d{1,2})[\/月](\d{1,2})日?(?:\s+(\d{1,2}):(\d{2}))?$/);
+    if(dm&&parts.length>=2){
+      y=dm[1]||new Date().getFullYear();mo=dm[2];da=dm[3];hh=dm[4];mi=dm[5];
+      let rest=parts.slice(1);
+      const m2=hh===undefined&&rest.length>=2&&rest[0].match(tm);
+      if(m2){hh=m2[1];mi=m2[2]||'00';rest=rest.slice(1)}
+      t=rest[0];pl=rest.slice(1).join(' ');
+    }else{
+      const m=line.match(/^(\d{4})?[-\/年.]?(\d{1,2})[-\/月.](\d{1,2})日?(?:[T\s]+(\d{1,2}):(\d{2}))?[\s,\t]+(.+)$/);
+      if(!m){lastFails.push(line);return}
+      y=m[1]||new Date().getFullYear();mo=m[2];da=m[3];hh=m[4];mi=m[5];t=m[6];
     }
-    out.push({t:t.trim(),d:y+'-'+p(mo)+'-'+p(da)+(hh!==undefined?'T'+p(hh)+':'+mi:'')});
+    if(!t||+mo<1||+mo>12||+da<1||+da>31){lastFails.push(line);return}
+    out.push({t:t.trim()+(pl?'（'+pl+'）':''),d:y+'-'+p(mo)+'-'+p(da)+(hh!==undefined?'T'+p(hh)+':'+p(mi||'0'):'')});
   });
   return out;
 }
-function importPaste(){
-  const l=parseLines($('#pasteT').value);
-  $('#imsg').textContent=l.length?l.length+'件中、'+addPlans(l)+'件を取り込みました（重複は除外）。':'読み取れる行がありませんでした。例：12/20 10:00 現地調査';
+function importMsg(l){
+  if(!l.length)return '読み取れる行がありませんでした。例：2026-12-15|09:40|教科会議 または 12/15 9:40 教科会議';
+  const n=addPlans(l);
+  return l.length+'件を読み取り、'+n+'件を追加しました（重複'+(l.length-n)+'件は除外）。'+(lastFails.length?'読めなかった行：'+lastFails.slice(0,3).join(' / '):'');
 }
+function importPaste(){$('#imsg').textContent=importMsg(parseLines($('#pasteT').value))}
+function bulkAdd(){const m=importMsg(parseLines($('#bulk').value));listView('plan',m);summary()}
 let oldKeys=[];
 function normDate(v,tm){
   if(typeof v!=='string')return '';
