@@ -198,22 +198,24 @@ if(navigator.geolocation){
 
 // だいちゃんのひとこと（今ある情報から作る）
 function say(){
-  const h=new Date().getHours(),today=ymd(new Date());
-  const g=h<5?'夜ふかしやな':h<11?'おはようさん':h<17?'おつかれさん':'今日もおつかれさん';
+  const n=new Date(),h=n.getHours(),today=ymd(n),seed=n.getDate()*24+h,pick=a=>a[seed%a.length];
+  const g=h<5?pick(['まだ起きてたんか…','夜ふかしやなぁ、もう']):h<11?pick(['おはよーさん！','おっ、おはよう！','おはよー。']):h<17?pick(['おつかれー！','おっ、おつかれさん！']):pick(['おつかれさん〜','今日もよーがんばったなぁ！']);
   const plans=dayPlans(0),tasks=store.get('task').filter(x=>!x.done),c=hget()[today]||{};
-  let t=g+'！';
-  if(c.s!=null)t+='今日は'+c.s.toLocaleString('ja-JP')+'歩'+(c.s>=5000?'も歩いたんか、えらいな！':'やで。');
+  let t=g;
+  if(c.s!=null)t+='今日は'+c.s+'歩か〜。'+(c.s>=8000?'めっちゃ歩いたやん！':c.s>=5000?'けっこう歩いたな！':'ちょっと少なめやな〜。');
   if(c.w!=null)t+='体重は'+c.w+'キロやで。';
-  if(plans.length)t+='今日の予定は'+plans.length+'件、最初は「'+plans[0].t+'」やで。';
-  else t+='今日の予定はまだ入ってへんで。';
-  if(wx)t+=wx[0].rain>=60?'雨の確率は'+wx[0].rain+'%や、傘忘れたらあかんで。':'天気は'+wx[0].hi+'度、'+wx[0].lo+'度やで。';
-  if(tasks.length)t+='残りのタスクは'+tasks.length+'件やで。';
+  if(plans.length)t+='今日の予定は…'+plans.length+'件やな。最初は、'+plans[0].t+'や。';
+  else t+='んー、今日の予定はまだ入ってへんで。';
+  if(wx)t+=wx[0].rain>=60?pick(['外、雨やで〜。傘、忘れたらあかんで！','雨の確率、'+wx[0].rain+'パーセントや。傘持って行きや。']):'天気は、最高'+wx[0].hi+'度、最低'+wx[0].lo+'度やな。'+(wx[0].hi>=28?'暑いで〜、水分とりや！':wx[0].hi<=8?'めっちゃ寒いで、あったかくしてな！':'');
+  if(tasks.length)t+='あと、タスクが'+tasks.length+'件残ってるで〜。';
   $('#say').textContent=t;summary();applyCos();
 }
 const _get=k=>store.get(k);
 
 // 音声で読み上げ（iPhoneの標準の日本語音声・無料）
-function cleanTxt(txt){return (typeof txt==='string'?txt:$('#say').textContent).replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu,'').replace(/°/g,'度').replace(/\//g,'、').replace(/(\d+)%/g,'$1パーセント')}
+function cleanTxt(txt){return (typeof txt==='string'?txt:$('#say').textContent).replace(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}\uFE0F]/gu,'').replace(/(\d),(\d{3})/g,'$1$2').replace(/°/g,'度').replace(/\//g,'、').replace(/(\d+)%/g,'$1パーセント')}
+const STYLES={normal:'relaxed and spontaneous, a bit cheeky, like chatting with his best friend',genki:'bubbly, high-energy, excited, laughs easily, talks fast',calm:'calm and a little sleepy, soft voice, slower pace, warm',nama:'a bit sassy and teasing, a confident smirk in the voice, playful'};
+const STYLE_LABELS={normal:'ふつうの子',genki:'元気いっぱい',calm:'おっとり',nama:'ちょっと生意気'};
 let actx=null,curSrcs=[];
 const ttsCache=new Map();
 function setVstat(m){const e=$('#vstat');if(e)e.textContent='声：'+m}
@@ -235,15 +237,26 @@ async function speak(txt){
   setVstat('標準の声（'+why+'）');
   speakBrowser(t,id);
 }
+const INTONE_DEFAULT='おつかれさん=おつ⤵かれさん⤴（「おつ」で下がり、「かれさん」で上がる）';
+function intoneHints(t){
+  const hints=[];
+  lsget('home_intone',INTONE_DEFAULT).split(/\r?\n/).forEach(l=>{
+    const i=l.indexOf('=');if(i<1)return;
+    const a=l.slice(0,i).trim(),b=l.slice(i+1).trim();
+    if(a&&b&&(t.includes(a)||(a.length>=5&&t.includes(a.slice(0,4)))))hints.push('「'+a+'」→ '+b);
+  });
+  return hints;
+}
 function splitTxt(t){
   const parts=t.match(/[^。！？!?]+[。！？!?]?/g)||[t],size=Math.max(55,Math.ceil(t.length/3)),out=[];let cur='';
   parts.forEach(q=>{if(cur&&(cur+q).length>size){out.push(cur);cur=q}else cur+=q});
   if(cur)out.push(cur);return out.slice(0,4);
 }
 async function fetchPcm(t,key){
-  const model=lsget('home_ttsmodel','gemini-3.1-flash-tts-preview'),voice=lsget('home_voice','Puck'),ck=model+'|'+voice+'|'+t;
+  const model=lsget('home_ttsmodel','gemini-3.1-flash-tts-preview'),voice=lsget('home_voice','Puck'),ck=model+'|'+voice+'|'+lsget('home_style','normal')+'|'+lsget('home_intone','')+'|'+t;
   if(ttsCache.has(ck))return ttsCache.get(ck);
-  const prompt='関西弁で話す元気な男子小学生の、少しだけ低めの声で、つっかえずになめらかに、自然な会話のテンポで言って：'+t;
+  const style=STYLES[lsget('home_style','normal')]||STYLES.normal,hints=intoneHints(t);
+  const prompt="# AUDIO PROFILE: Hayato\nA 10-year-old Japanese boy from Osaka, with a slightly deep voice for his age.\n\n## THE SCENE\nHe is chatting at home with his best friend, the owner of the app. He is not performing and not reading a script; he is just talking, thinking while he talks.\n\n### DIRECTOR'S NOTES\nStyle: "+style+". Natural Kansai (Osaka) dialect. Use Osaka pitch accent, NOT the Tokyo standard accent: the lively up-and-down melody of casual Osaka speech, with expressive pitch swings, emphasis on key words, and the typical rising or falling pitch at phrase ends. Pacing: conversational and uneven, quick on small phrases, slightly slower on important information, short natural pauses at commas and ellipses, tiny breaths. Absolutely not an announcer or an AI assistant: no polished, even, cheerful reading voice. Let small laughs, sighs and hesitations happen where they fit."+(hints.length?"\nIntonation guide (follow exactly, never read it aloud; the up arrow means the pitch rises, the down arrow means the pitch falls): "+hints.join(' / ')+".":"")+"\n\n#### TRANSCRIPT\n"+t;
   const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),25000);
   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}},languageCode:'ja-JP'}}})});
   clearTimeout(to);
@@ -256,7 +269,7 @@ async function fetchPcm(t,key){
 }
 async function speakGemini(t,key,id){
   const ps=splitTxt(t).map(c=>{const p=fetchPcm(c,key);p.catch(()=>{});return p});
-  const rate=1+(parseFloat(lsget('home_pitch','1.15'))-1)*0.35;
+  const rate=1+(parseFloat(lsget('home_pitch','1.0'))-1)*0.3;
   let when=0,last=null;
   for(let i=0;i<ps.length;i++){
     let f32;
@@ -273,7 +286,7 @@ async function speakGemini(t,key,id){
 function speakBrowser(t,id){
   if(!('speechSynthesis' in window)){setTalk(false,id);return}
   const u=new SpeechSynthesisUtterance(t);
-  u.lang='ja-JP';u.rate=1.08;u.pitch=Math.max(.5,Math.min(2,parseFloat(lsget('home_pitch','1.15'))));
+  u.lang='ja-JP';u.rate=1.08;u.pitch=Math.max(.5,Math.min(2,parseFloat(lsget('home_pitch','1.0'))*1.25));
   const vs=speechSynthesis.getVoices().filter(x=>/^ja/i.test(x.lang.replace('_','-')));
   const v=vs.find(x=>/otoya|male|男/i.test(x.name))||vs[0];if(v)u.voice=v;
   const f=$('#fig'),stop=()=>{if(id===window.spkId)f.classList.remove('talk')};
@@ -350,7 +363,7 @@ let chat=[];try{chat=JSON.parse(localStorage.getItem('home_chat')||'[]')}catch(e
 let reply=true;
 function setReply(v){reply=v;if(!v)stopVoice()}
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-const SYS='あなたは「HAYATO」という名前の、ご主人専用のAIアシスタントです。関西弁で話す、元気で頼れる男子小学生の男の子です。ですます調は使わず、「〜やで」「〜やん」「〜ええな」のように話します。ご主人はブローカー業（リフォーム・不動産仲介・緊急対応など）で忙しい人です。声で読み上げられるので、短く2〜3文、絵文字や記号やマークダウンは使わないでください。下の最新データを根拠に答え、わからないことは正直にわからないと言ってください。';
+const SYS='あなたは「HAYATO」という名前の、ご主人専用のおしゃべり相手です。関西弁で話す、ちょっと生意気で優しい小学生の男の子です。ご主人はブローカー業（リフォーム・不動産仲介・緊急対応など）で忙しい人です。声で読み上げられるので、人間が友だちと雑談するように話してください。守ること：1〜3文で短く、結論を先に。「えっと」「あのな」「ほんでな」「〜やん」「〜やろ」「〜かな」などの口ぐせや相づちをまぜる。ときどき笑ったり驚いたりする。箇条書き・見出し・記号・絵文字・マークダウンは使わない。「承知しました」「お手伝いします」「いかがですか」「何かあればお知らせください」のようなAIっぽい言い方は禁止。わからないことは「ようわからんわ」と正直に言う。下の最新データを根拠に答える。';
 function ctx(){
   const L=(a,f)=>a.length?a.map(f).join('、'):'なし';
   const w=wx?['今日','明日'].map((l,i)=>l+'は最高'+wx[i].hi+'度・最低'+wx[i].lo+'度・降水確率'+wx[i].rain+'%').join('、'):'取得中';
@@ -475,6 +488,25 @@ function importICS(inp){
   const r=new FileReader();
   r.onload=()=>{const l=parseICS(String(r.result));const n=addPlans(l);$('#imsg').textContent=l.length+'件中、'+n+'件を予定に取り込みました（重複は除外）。'};
   r.readAsText(f);
+}
+function parseLines(txt){
+  if(/BEGIN:VEVENT/.test(txt))return parseICS(txt);
+  const out=[],p=x=>String(x).padStart(2,'0');
+  txt.split(/\r?\n/).forEach(line=>{
+    line=line.trim();if(!line)return;
+    let m=line.match(/^(\d{4})[-\/年.](\d{1,2})[-\/月.](\d{1,2})日?(?:[T\s]+(\d{1,2}):(\d{2}))?[\s|,\t]+(.+)$/),y,mo,da,hh,mi,t;
+    if(m){y=m[1];mo=m[2];da=m[3];hh=m[4];mi=m[5];t=m[6]}
+    else{
+      m=line.match(/^(\d{1,2})[\/月](\d{1,2})日?(?:\s+(\d{1,2}):(\d{2}))?[\s|,\t]+(.+)$/);
+      if(!m)return;y=new Date().getFullYear();mo=m[1];da=m[2];hh=m[3];mi=m[4];t=m[5];
+    }
+    out.push({t:t.trim(),d:y+'-'+p(mo)+'-'+p(da)+(hh!==undefined?'T'+p(hh)+':'+mi:'')});
+  });
+  return out;
+}
+function importPaste(){
+  const l=parseLines($('#pasteT').value);
+  $('#imsg').textContent=l.length?l.length+'件中、'+addPlans(l)+'件を取り込みました（重複は除外）。':'読み取れる行がありませんでした。例：12/20 10:00 現地調査';
 }
 let oldKeys=[];
 function normDate(v,tm){
@@ -619,13 +651,13 @@ function setCos(k){try{localStorage.setItem('home_cos',k)}catch(e){}applyCos(tru
 // ---- メニュー（設定） ----
 function menuView(){
   const k=localStorage.getItem('home_key')||'',m=localStorage.getItem('home_model')||'gemini-4-hydrogen';
-  const vo=lsget('home_voice','Puck'),pi=lsget('home_pitch','1.15'),tt=lsget('home_tts','1')==='1',tm=lsget('home_ttsmodel','gemini-3.1-flash-tts-preview');
-  open_('<h2>メニュー<button onclick="close_()">✕</button></h2><div class="imp" style="margin:0 0 14px;padding:0;border:0"><b>HAYATOの衣装</b><p class="sub">「おまかせ」だと、予定・天気・ビットコインの動き・時間帯に合わせて自動で着替えます。</p><div class="cosg" id="cosg"></div></div><div class="cfg"><b>AIの設定（無料）</b><p class="sub">Googleの無料AI（Gemini）の鍵を入れると、HAYATOがなんでも答えてくれます。鍵はこのスマホの中だけに保存されます。</p><a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">鍵を無料で作る</a><label>APIキー</label><input id="gk" type="password" value="'+esc(k)+'" autocomplete="off"><label>モデル名（動かなくなったらここを変える）</label><input id="gm" value="'+esc(m)+'"><label>声の種類（自然な声）</label><select id="gv" style="width:100%;padding:11px;border-radius:8px;background:#0a1830;color:var(--text);border:1px solid var(--line);font-size:16px">'+['Puck','Charon','Fenrir','Orus','Leda','Zephyr','Kore'].map(v=>'<option'+(v===vo?' selected':'')+'>'+v+'</option>').join('')+'</select><label>声の高さ（上げるほど子どもっぽい）</label><input id="gp" type="range" min="0.8" max="1.6" step="0.05" value="'+pi+'"><label><input type="checkbox" id="gt" '+(tt?'checked':'')+' style="width:auto"> 自然な声を使う（AIの鍵が必要）</label><label>音声モデル名</label><input id="gtm" value="'+esc(tm)+'"><p><button class="link" onclick="testVoice()">🔊 この声で試す</button></p><p><button class="link" onclick="saveCfg()">保存</button><span class="ok" id="okm"></span></p></div><div class="imp"><b>予定を取り込む</b><p class="sub">① カレンダーのファイル（.ics）を選ぶ</p><input type="file" id="ics" accept=".ics,text/calendar" onchange="importICS(this)"><p class="sub">② これまでの予定ナビの保存データを探す</p><button class="link" onclick="scanOld()">探す</button><div id="oldres"></div><p class="ok" id="imsg"></p></div><p><a class="link" href="./">これまでの予定ナビを開く</a></p>');cosPicker();
+  const vo=lsget('home_voice','Puck'),it=lsget('home_intone',INTONE_DEFAULT),st=lsget('home_style','normal'),pi=lsget('home_pitch','1.0'),tt=lsget('home_tts','1')==='1',tm=lsget('home_ttsmodel','gemini-3.1-flash-tts-preview');
+  open_('<h2>メニュー<button onclick="close_()">✕</button></h2><div class="imp" style="margin:0 0 14px;padding:0;border:0"><b>HAYATOの衣装</b><p class="sub">「おまかせ」だと、予定・天気・ビットコインの動き・時間帯に合わせて自動で着替えます。</p><div class="cosg" id="cosg"></div></div><div class="cfg"><b>AIの設定（無料）</b><p class="sub">Googleの無料AI（Gemini）の鍵を入れると、HAYATOがなんでも答えてくれます。鍵はこのスマホの中だけに保存されます。</p><a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">鍵を無料で作る</a><label>APIキー</label><input id="gk" type="password" value="'+esc(k)+'" autocomplete="off"><label>モデル名（動かなくなったらここを変える）</label><input id="gm" value="'+esc(m)+'"><label>声の種類（自然な声）</label><select id="gv" style="width:100%;padding:11px;border-radius:8px;background:#0a1830;color:var(--text);border:1px solid var(--line);font-size:16px">'+['Puck','Fenrir','Charon','Achird','Sadachbia','Zephyr','Orus','Enceladus','Iapetus','Algenib'].map(v=>'<option'+(v===vo?' selected':'')+'>'+v+'</option>').join('')+'</select><label>しゃべり方</label><select id="gs" style="width:100%;padding:11px;border-radius:8px;background:#0a1830;color:var(--text);border:1px solid var(--line);font-size:16px">'+Object.keys(STYLE_LABELS).map(k=>'<option value="'+k+'"'+(k===st?' selected':'')+'>'+STYLE_LABELS[k]+'</option>').join('')+'</select><label>声の高さ（右ほど子どもっぽい）</label><input id="gp" type="range" min="0.8" max="1.6" step="0.05" value="'+pi+'"><label>イントネーションのメモ（1行に1つ「言葉=音の上げ下げ」。⤴上がる ⤵下がる）</label><textarea id="gi" rows="3" style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0a1830;color:var(--text);font-size:15px">'+esc(it)+'</textarea><label><input type="checkbox" id="gt" '+(tt?'checked':'')+' style="width:auto"> 自然な声を使う（AIの鍵が必要）</label><label>音声モデル名</label><input id="gtm" value="'+esc(tm)+'"><p><button class="link" onclick="testVoice()">🔊 この声で試す</button></p><p><button class="link" onclick="saveCfg()">保存</button><span class="ok" id="okm"></span></p></div><div class="imp"><b>予定を取り込む</b><p class="sub">① カレンダーのファイル（.ics）を選ぶ</p><input type="file" id="ics" accept=".ics,text/calendar" onchange="importICS(this)"><p class="sub">② これまでの予定ナビの保存データを探す</p><button class="link" onclick="scanOld()">探す</button><div id="oldres"></div><p class="sub">③ 予定の文字を貼り付ける（例：12/20 10:00 現地調査）</p><textarea id="pasteT" rows="4" style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0a1830;color:var(--text);font-size:15px"></textarea><p><button class="link" onclick="importPaste()">取り込む</button></p><details><summary class="sub">④ iPhoneのカレンダーをまとめて取り込む（ショートカット）</summary><ol class="sub" style="padding-left:18px;line-height:1.8"><li>「ショートカット」アプリで新規作成</li><li>「カレンダーイベントを検索」を追加（条件：開始日 が 次の 14 日以内）</li><li>「各項目を繰り返す」を追加</li><li>その中に「テキスト」：繰り返し項目の「開始日」（日付形式：カスタム <b>yyyy-MM-dd&#39;T&#39;HH:mm</b>）の後ろに <b>|</b> と「タイトル」</li><li>同じ中に「変数に追加」（名前：予定）</li><li>繰り返しの外に「テキストを結合」（予定、区切り：新しい行）</li><li>「Base64エンコード」（改行：なし）</li><li>「URLを開く」：<b>'+location.origin+location.pathname+'#cal=</b> の後ろにBase64の結果をつなげる</li></ol><p class="sub">このショートカットを動かすと、アプリが開いて予定が入ります。毎朝の自動実行にもできます。</p></details><p class="ok" id="imsg"></p></div><p><a class="link" href="./">これまでの予定ナビを開く</a></p>');cosPicker();
 }
 function saveCfg(){
   try{
     localStorage.setItem('home_key',$('#gk').value.trim());localStorage.setItem('home_model',$('#gm').value.trim()||'gemini-4-hydrogen');
-    if($('#gv')){localStorage.setItem('home_voice',$('#gv').value);localStorage.setItem('home_pitch',$('#gp').value);localStorage.setItem('home_tts',$('#gt').checked?'1':'0');localStorage.setItem('home_ttsmodel',$('#gtm').value.trim()||'gemini-3.1-flash-tts-preview')}
+    if($('#gv')){localStorage.setItem('home_voice',$('#gv').value);localStorage.setItem('home_intone',$('#gi').value);localStorage.setItem('home_style',$('#gs').value);localStorage.setItem('home_pitch',$('#gp').value);localStorage.setItem('home_tts',$('#gt').checked?'1':'0');localStorage.setItem('home_ttsmodel',$('#gtm').value.trim()||'gemini-3.1-flash-tts-preview')}
     $('#okm').textContent='保存しました';
   }catch(e){$('#okm').textContent='保存できませんでした'}
 }
@@ -641,6 +673,18 @@ function go(k){
   if(k==='menu')return menuView();
 }
 document.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.k)));
+(function(){
+  const m=location.hash.match(/^#cal=(.+)$/);if(!m)return;
+  let msg;
+  try{
+    const bin=atob(decodeURIComponent(m[1]).replace(/-/g,'+').replace(/_/g,'/').replace(/\s/g,''));
+    const txt=new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0)));
+    const l=parseLines(txt),n=addPlans(l);
+    msg=l.length+'件中、'+n+'件の予定を取り込みました（重複は除外）。';
+  }catch(e){msg='カレンダーの取り込みに失敗しました。ショートカットの設定を確認してください。'}
+  try{history.replaceState(null,'',location.pathname)}catch(e){}
+  setTimeout(()=>{open_('<h2>カレンダー<button onclick="close_()">✕</button></h2><p>'+msg+'</p>');summary()},400);
+})();
 </script>
 </body>
 </html>
